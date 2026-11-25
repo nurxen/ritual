@@ -745,6 +745,8 @@ export async function applyPlan(plan) {
   for (const c of pv.combos) await addItem('combo', c);
   // Ideas de planes (solo la primera vez; las que borres no vuelven)
   if (plan.outings && planVersionApplied(plan) < 15) for (const o of plan.outings) if (!itemsOf('outing').some(x => x.data.name === o.name)) await addItem('outing', { ...o, idea: true });
+  if (plan.gifts && planVersionApplied(plan) < 19) for (const g of plan.gifts) if (!itemsOf('gift').some(x => x.data.name === g.name)) await addItem('gift', { status: 'idea', person: '', url: null, photo: null, ...g });
+  if (plan.giftLinks && planVersionApplied(plan) < 19) for (const url of plan.giftLinks) if (!itemsOf('giftlink').some(x => x.data.url === url) && !itemsOf('gift').some(x => x.data.url === url)) await addItem('giftlink', { url });
   if (plan.myPlaces && planVersionApplied(plan) < 17) for (const o of plan.myPlaces) if (!itemsOf('outing').some(x => x.data.name === o.name)) await addItem('outing', { seasons: ['todo'], ...o, idea: false, ...(o.ll ? {} : { geo: 'auto' }) });
   if (plan.myPlaces && planVersionApplied(plan) < 17) for (const n of ['Thyssen gratis el lunes', 'Chocolate con churros en San Ginés']) { const it = itemsOf('outing').find(x => x.data.name === n); if (it && !it.data.fav) await saveItem(it, { fav: true }); }
   if (plan.outings && planVersionApplied(plan) < 16) for (const o of plan.outings) { const it = itemsOf('outing').find(x => x.data.name === o.name); if (it && o.ll && !it.data.ll) await saveItem(it, { ll: o.ll }); }
@@ -771,6 +773,7 @@ export async function applyPlan(plan) {
   if (plan.nailsGuide && !s.nailsGuide) extra.nailsGuide = plan.nailsGuide;
   if (plan.style && !s.style) extra.style = plan.style;
   if (plan.careLayout && !s.careLayout) extra.careLayout = plan.careLayout;
+  if (plan.trips && planVersionApplied(plan) < 18) { const have = s.trips || []; const add = plan.trips.filter(t => !have.some(x => x.id === t.id)); if (add.length) extra.trips = [...have, ...add]; }
   if (plan.events) extra.events = [...(s.events || []), ...plan.events.filter(e => !(s.events || []).some(x => x.id === e.id) && !(s.eventsRemoved || []).includes(e.id))];
   await saveSettings({
     ...extra,

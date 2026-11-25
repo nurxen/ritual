@@ -50,6 +50,7 @@ export function renderPlanes(view) {
   const chip = (on, attr, label) => `<button class="chip ${on ? 'on' : ''}" ${attr}>${label}</button>`;
   const nowLbl = now.map(x => OSEAS.find(s => s[0] === x)[1].toLowerCase()).join(' y ');
   view.innerHTML = `${topbar()}
+    <div class="seg"><a href="#/planes" class="on">Planes</a><a href="#/planes/regalos">Regalos</a></div>
     <div class="page-title"><h1>Planes</h1></div>
     <section class="card plan pick-hero">
       ${pick ? `<span class="small" style="color:#CFC7BE;letter-spacing:.08em;text-transform:uppercase">¿Y si hacéis…?</span>

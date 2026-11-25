@@ -8,6 +8,8 @@ let editing = null; // lista que está en modo edición
 const REG = new Map();
 const keyOf = p => p.join('.');
 
+export const isEditing = path => editing === keyOf(path);
+
 export function getAt(path, def) {
   let o = settings();
   for (const k of path) { if (o == null) return def; o = o[k]; }
@@ -51,7 +53,7 @@ export function edNote(path, label, def = '', cls = 'small muted') {
   const k = keyOf(path);
   REG.set(k, { path, note: true, title: label, def });
   const v = getAt(path, def);
-  return `<p class="${cls} ed-note" data-ednote="${k}">${v ? esc(v) : `<span class="muted">Añadir ${esc(label.toLowerCase())}</span>`} <span class="ed-pen">${icon('edit')}</span></p>`;
+  return `<p class="${cls} ed-note" data-ednote="${k}">${v ? esc(v).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') : `<span class="muted">Añadir ${esc(label.toLowerCase())}</span>`} <span class="ed-pen">${icon('edit')}</span></p>`;
 }
 
 export function bindEd(root) {

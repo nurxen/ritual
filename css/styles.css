@@ -672,3 +672,20 @@ details.done-wrap > summary::before { content: '▸ '; } details.done-wrap[open]
 .hub-ed .mini-seg button { flex: 1; padding: 6px 4px; }
 .tiles-soft { filter: saturate(.7) brightness(1.03); }
 .tiles-dark { filter: invert(1) hue-rotate(180deg) brightness(.85) saturate(.5); }
+/* v26 Viajes */
+.trip-bar { height: 8px; border-radius: 99px; background: rgba(255,255,255,.15); overflow: hidden; }
+.trip-bar i { display: block; height: 100%; background: #A8C99A; border-radius: 99px; transition: width .3s; }
+.trip-alert { background: color-mix(in srgb, #F2CF7E 35%, var(--surface)); }
+.trip-alert b { display: block; margin-bottom: 4px; }
+.trip-chk { align-items: flex-start; padding: 10px 4px; }
+.trip-chk input { margin-top: 3px; }
+.trip-chk:has(input:checked) .grow { opacity: .5; text-decoration: line-through; }
+.trip-day { display: flex; flex-direction: column; gap: 3px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.trip-day:last-child { border-bottom: 0; }
+.trip-day i { font-style: normal; margin-right: 6px; }
+/* v27 Regalos */
+.gift .hair-img { aspect-ratio: 4 / 3; }
+.gift-photo { width: 100%; max-height: 340px; object-fit: cover; border-radius: 16px; }
+.hair.gift.big .hair-img { width: 96px; aspect-ratio: 1 / 1; }
+.glink a { color: inherit; text-decoration: none; }
+.glink .btn.small { padding: 6px 12px; }

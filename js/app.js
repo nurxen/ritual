@@ -14,11 +14,12 @@ import {
   avatarHtml, resizeImage, formData, relDay, eur, num,
 } from './ui.js';
 import { CATALOG, CARE_CATALOG, SECTIONS, QUOTES, CARE_GROUPS, sectionColor, CARE_GROUP_COLORS } from './data.js';
-import { renderCare } from './care.js';
+import { renderCare, tripBanner } from './care.js';
 import { renderProgress } from './progress.js';
 import { renderAgenda } from './agenda.js';
 import { renderMente } from './mente.js';
 import { renderPlanes, planInvite } from './planes.js';
+import { renderRegalos } from './regalos.js';
 import { renderSettings, openMenu, planSheet } from './settings.js';
 import { startTimer, TIMER_KINDS, fmtShortSec } from './timers.js';
 import { planVersionApplied } from './store.js';
@@ -218,7 +219,7 @@ export function rerender() {
   $$('.tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === navTab));
   const pages = {
     hoy: () => renderHoy(view), agenda: () => renderAgenda(view, sub), cuidado: () => renderCare(view, sub, sub2),
-    mente: () => renderMente(view, sub), planes: () => renderPlanes(view), mas: () => renderMas(view), progreso: () => renderProgress(view, sub), ajustes: () => renderSettings(view, sub),
+    mente: () => renderMente(view, sub), planes: () => (sub === 'regalos' ? renderRegalos(view) : renderPlanes(view)), mas: () => renderMas(view), progreso: () => renderProgress(view, sub), ajustes: () => renderSettings(view, sub),
   };
   (pages[tab] || pages.hoy)();
   bindTopbar(view);
@@ -517,7 +518,7 @@ export function renderHoy(view) {
     ${tips.length ? tips.map(t => `<p class="note ${t.tone === 'warn' ? 'warn' : ''}" style="margin:0 0 8px">${t.icon === 'sun' ? '☀️' : '💧'} ${esc(t.msg)}</p>`).join('') : ''}
     ${isToday ? planCard() : ''}
     ${alertCards()}
-    ${isToday ? planInvite() : ''}
+    ${isToday ? tripBanner() + planInvite() : ''}
     <div class="section-head"><h2>Hábitos</h2><a href="#/ajustes/categorias">Editar</a></div>
     ${cats.length ? `${todo.length ? `<p class="sub-head">Te falta hoy · ${todo.length}</p><div class="tiles" id="tiles">${todo.map(c => tile(c, day)).join('')}</div>` : '<div class="card empty"><p>¡Todo lo de hoy, hecho! ✨</p></div>'}
       ${logs.length ? `<p class="sub-head">Registro del día y cuando toque</p><div class="minis">${logs.map(c => mini(c, day)).join('')}</div>` : ''}

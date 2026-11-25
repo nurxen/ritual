@@ -11,7 +11,7 @@ import {
   CARE_CATALOG, CARE_GROUPS, CARE_GROUP_COLORS, DYE_TYPES, DYE_PLACES, STATUS, AREAS, MAKEUP_SUBS, DOW_SHORT, LIP_TRIGGERS,
 } from './data.js';
 import { topbar, rerender } from './app.js';
-import { edCard, edNote, bindEd, setAt } from './edit.js';
+import { edCard, edNote, bindEd, setAt, isEditing } from './edit.js';
 import { TIMER_KINDS, suggestTimer, fmtShortSec, startTimer } from './timers.js';
 
 // Botón ⏱ para cualquier elemento con temporizador (producto, calendario o tinte)
@@ -42,7 +42,7 @@ const PAGES = {
   unas: { t: 'Uñas', e: '💅', c: '#C98A8B', d: 'Colores por temporada, tu kit y el paso a paso' },
   estilo: { t: 'Estilo', e: '🎨', c: '#C7735F', d: 'Tus colores, reglas y carpetas' },
   peinados: { t: 'Peinados', e: '💇‍♀️', c: '#E8B796', d: 'Los que ves y los que te haces, en un sitio' },
-  viaje: { t: 'Neceser', e: '🧳', c: '#A7BCEB', d: 'Lista para viajar' },
+  viaje: { t: 'Viajes', e: '🧳', c: '#A7BCEB', d: 'Maleta, neceser y botiquín para ir marcando' },
   guia: { t: 'Guía', e: '📖', c: '#A8C99A', d: 'Consejos de dermatólogos' },
 };
 
@@ -78,7 +78,7 @@ function hub(view) {
     unas: (() => { const n = itemsOf('care').find(i => i.data.key === 'nails'); return n && careStatus(n).next ? `Manicura ${careStatus(n).due ? 'toca ya' : relDay(careStatus(n).next)}` : 'Colores y paso a paso'; })(),
     estilo: settings().style ? settings().style.season : 'Tu paleta y reglas',
     peinados: (() => { const h = itemsOf('hairdo'); const p = h.filter(x => !x.data.tried).length; return h.length ? `${h.length - p} míos · ${p} por probar` : 'Guarda los que te gustan'; })(),
-    viaje: 'Calcula cantidades',
+    viaje: tripStatus(),
     guia: (() => { const mine = itemsOf('guide').map(i => i.data); const hid = new Set(mine.flatMap(x => [].concat(x.replaces || []))); return `${mine.length + GUIDE.filter(g => !hid.has(g.id)).length} temas`; })(),
     labios: lipStatusText(),
   };
@@ -1111,10 +1111,121 @@ export function hairEdit(h, pre = {}) {
   });
 }
 
-// ------------------------------------------------------------------ VIAJE / NECESER
+// ------------------------------------------------------------------ VIAJES: listas para marcar + calculadora de neceser
+const mdb = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+let tripId = null; let tripTab = 'maleta';
+const fmtRange = (a, b) => { const [, ma, da] = a.split('-').map(Number); const [, mb, db] = b.split('-').map(Number); const M = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']; return ma === mb ? `${da}–${db} ${M[mb - 1]}` : `${da} ${M[ma - 1]} – ${db} ${M[mb - 1]}`; };
+const tripCount = t => { let n = 0; let d = 0; (t.sections || []).forEach(s => (s.items || []).forEach(x => { n++; if (x[1]) d++; })); (t.take || []).forEach(x => { n++; if (x[3]) d++; }); return [d, n]; };
+const nextTrip = () => { const l = (settings().trips || []).filter(t => t.end >= today()).sort((a, b) => a.start.localeCompare(b.start)); return l[0]; };
+const whenTrip = t => { const n = diffDays(t.start, today()); return n > 1 ? `en ${n} días` : n === 1 ? 'mañana' : n === 0 ? 'hoy' : t.end >= today() ? 'de viaje' : 'terminado'; };
+function tripStatus() { const t = nextTrip(); if (!t) return 'Calcula cantidades'; const [d, n] = tripCount(t); return `${t.name} ${whenTrip(t)} · ${d}/${n}`; }
+// Para Hoy: aviso desde 7 días antes hasta que vuelves
+export function tripBanner() {
+  const t = nextTrip(); if (!t || diffDays(t.start, today()) > 10) return '';
+  const [d, n] = tripCount(t);
+  return `<a class="card invite" href="#/cuidado/viaje" style="--c:#A7BCEB"><span class="pk-e">${esc(t.emoji || '🧳')}</span>
+    <span class="grow"><span class="small muted">${esc(t.name)} ${whenTrip(t)}</span><br><b>${d === n ? 'Mochila lista ✓' : `Te quedan ${n - d} cosas por meter`}</b><br><span class="small muted">${fmtRange(t.start, t.end)}</span></span>${icon('right')}</a>`;
+}
+function viaje(root) {
+  const trips = settings().trips || [];
+  let ti = trips.findIndex(t => t.id === tripId);
+  if (ti < 0) { const n = nextTrip(); ti = n ? trips.indexOf(n) : trips.length - 1; }
+  const t = trips[ti];
+  if (!t) {
+    root.innerHTML = `<section class="card"><h3>Aún no tienes ningún viaje</h3><p class="small muted">Crea uno para tener tu lista de maleta para ir marcando.</p>
+      <button class="btn primary block mt-s" id="tNew">${icon('plus')} Nuevo viaje</button></section>`;
+    $('#tNew', root).onclick = () => tripEdit(null);
+    calcular(root); return;
+  }
+  const P = (...k) => ['trips', ti, ...k];
+  const [done, total] = tripCount(t);
+  const chk = (path, i, idx, on, html) => isEditing(path) ? html
+    : `<label class="check-row trip-chk"><input type="checkbox" data-tp="${path.slice(2).join('.')}" data-ti="${i}" data-tx="${idx}" ${on ? 'checked' : ''}><span class="grow">${html}</span></label>`;
+  const tabs = [['maleta', '🎒 Maleta'], ['piel', '🧴 Skincare'], ['calc', '🧮 Calcular']];
+  root.innerHTML = `
+    ${trips.length > 1 ? `<div class="fscroll">${trips.map((x, i) => `<button class="chip ${i === ti ? 'on' : ''}" data-trip="${esc(x.id)}">${esc(x.emoji || '🧳')} ${esc(x.name)}</button>`).join('')}</div>` : ''}
+    <section class="card plan">
+      <div class="row gap" style="align-items:flex-start"><span style="font-size:34px;line-height:1">${esc(t.emoji || '🧳')}</span>
+        <span class="grow"><h2 style="color:#F3F0EB;margin:0">${esc(t.name)}</h2><span class="small" style="color:#CFC7BE">${fmtRange(t.start, t.end)} · ${whenTrip(t)}${t.bag ? ` · ${esc(t.bag)}` : ''}</span></span>
+        <button class="ed-btn" id="tEdit" aria-label="Editar viaje" style="background:rgba(255,255,255,.12);color:#F3F0EB">${icon('edit')}</button></div>
+      <div class="trip-bar mt"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div>
+      <p class="small mt-s" style="color:#CFC7BE" id="tProg">${done} de ${total} listo${done === total && total ? ' ✓' : ''}</p>
+    </section>
+    ${t.alert !== undefined ? `<section class="card trip-alert"><b>⚠️ Importante</b>${edNote(P('alert'), 'Aviso', '', 'small')}</section>` : ''}
+    <div class="seg">${tabs.map(([k, l]) => `<button class="${tripTab === k ? 'on' : ''}" data-ttab="${k}">${l}</button>`).join('')}</div>
+    <div id="tBody"></div>`;
+  const body = $('#tBody', root);
+  if (tripTab === 'maleta') {
+    body.innerHTML = (t.sections || []).map((sec, si) => {
+      const path = P('sections', si, 'items');
+      const [d, n] = [(sec.items || []).filter(x => x[1]).length, (sec.items || []).length];
+      return edCard({ title: `${sec.e || ''} ${sec.t}`, path, fields: [{ i: 0, l: 'Qué' }], add: 'Añadir', head: `<span class="small muted" style="margin-bottom:8px">${d}/${n}</span>`,
+        note: sec.d ? `<p class="small muted">${esc(sec.d)}</p>` : '', row: (x, i) => chk(path, i, 1, x[1], mdb(x[0])) });
+    }).join('') + `<div class="row gap mt"><button class="btn ghost grow" id="tSec">${icon('plus')} Nueva sección</button><button class="btn ghost grow" id="tReset">Desmarcar todo</button></div>`;
+  } else if (tripTab === 'piel') {
+    const take = P('take');
+    body.innerHTML = `${t.skinNote ? `<section class="card"><h3>La idea</h3>${edNote(P('skinNote'), 'Resumen', '', 'small')}</section>` : ''}
+      ${edCard({ title: '✅ Llévate', path: take, fields: [{ i: 0, l: 'Producto' }, { i: 1, l: 'Cuántos' }, { i: 2, l: 'Para qué', t: 'area' }],
+        row: (x, i) => chk(take, i, 3, x[3], `<b>${esc(x[0])}</b>${x[1] ? ` <span class="pill">${esc(x[1])}</span>` : ''}${x[2] ? `<br><span class="small muted">${esc(x[2])}</span>` : ''}`) })}
+      ${edCard({ title: '📅 Cada día', path: P('days'), fields: [{ i: 0, l: 'Día' }, { i: 1, l: 'Mañana', t: 'area' }, { i: 2, l: 'Noche', t: 'area' }],
+        row: ([d, m, n]) => `<div class="trip-day"><b>${esc(d)}</b><span><i>☀️</i>${esc(m || '')}</span><span><i>🌙</i>${esc(n || '')}</span></div>` })}
+      ${edCard({ title: '❌ Déjalo en casa', path: P('leave'), fields: [{ i: 0, l: 'Producto' }, { i: 1, l: 'Por qué', t: 'area' }], row: rowND })}
+      ${edCard({ title: '💡 Trucos', path: P('tips'), fields: [{ i: null, l: 'Texto', t: 'area' }], wrap: 'ul', row: x => mdb(x) })}`;
+  } else calcular(body);
+  bindEd(root);
+  $$('[data-trip]', root).forEach(b => b.onclick = () => { tripId = b.dataset.trip; rerender(); });
+  $$('[data-ttab]', root).forEach(b => b.onclick = () => { tripTab = b.dataset.ttab; rerender(); });
+  $('#tEdit', root).onclick = () => tripEdit(ti);
+  // marcar sin recargar la página (para no perder el sitio al ir bajando)
+  $$('[data-tp]', root).forEach(c => c.onchange = () => {
+    const all = structuredClone(settings().trips); let o = all[ti];
+    for (const k of c.dataset.tp.split('.')) o = o[k];
+    o[Number(c.dataset.ti)][Number(c.dataset.tx)] = c.checked;
+    saveSettings({ trips: all });
+    const [d, n] = tripCount(all[ti]);
+    $('#tProg', root).textContent = `${d} de ${n} listo${d === n ? ' ✓' : ''}`;
+    $('.trip-bar i', root).style.width = `${Math.round(d / n * 100)}%`;
+  });
+  $('#tReset', root)?.addEventListener('click', async () => {
+    if (!await confirmBox('Desmarcar todo lo de la maleta')) return;
+    const all = structuredClone(settings().trips); all[ti].sections.forEach(s => s.items.forEach(x => { x[1] = false; })); (all[ti].take || []).forEach(x => { x[3] = false; });
+    await saveSettings({ trips: all }); rerender();
+  });
+  $('#tSec', root)?.addEventListener('click', () => sheet('Nueva sección', `<div class="stack">
+      <label class="field"><span>Emoji</span><input id="sE" maxlength="4" style="width:80px" placeholder="🧦"></label>
+      <label class="field"><span>Nombre</span><input id="sT" placeholder="Para la playa, documentos…"></label>
+      <button class="btn primary block" id="sOk">Crear</button></div>`, b => {
+    $('#sOk', b).onclick = async () => { const n = $('#sT', b).value.trim(); if (!n) return toast('Ponle nombre'); const all = structuredClone(settings().trips); all[ti].sections.push({ e: $('#sE', b).value.trim(), t: n, d: '', items: [] }); await saveSettings({ trips: all }); closeSheet(); rerender(); };
+  }));
+}
+function tripEdit(ti) {
+  const trips = settings().trips || []; const t = ti === null ? null : trips[ti];
+  sheet(t ? 'Editar viaje' : 'Nuevo viaje', `<div class="stack">
+    <div class="row gap"><label class="field" style="width:80px"><span>Emoji</span><input id="tE" maxlength="4" value="${esc(t?.emoji || '🧳')}"></label>
+      <label class="field grow"><span>Destino</span><input id="tN" value="${esc(t?.name || '')}" placeholder="Lisboa, Asturias…"></label></div>
+    <div class="row gap"><label class="field grow"><span>Ida</span><input type="date" id="tS" value="${esc(t?.start || today())}"></label><label class="field grow"><span>Vuelta</span><input type="date" id="tF" value="${esc(t?.end || addDays(today(), 3))}"></label></div>
+    <label class="field"><span>Equipaje</span><input id="tB" value="${esc(t?.bag || '')}" placeholder="Solo mochila, maleta de cabina…"></label>
+    ${!t && trips.length ? `<label class="check-row"><input type="checkbox" id="tCopy" checked><span class="grow">Empezar con la lista de "${esc(trips.at(-1).name)}" (sin marcar)</span></label>` : ''}
+    <div class="row gap">${t ? `<button class="btn danger ghost" id="tDel">${icon('trash')}</button>` : ''}<button class="btn primary grow" id="tOk">Guardar</button></div></div>`, body => {
+    $('#tOk', body).onclick = async () => {
+      const name = $('#tN', body).value.trim(); if (!name) return toast('Pon el destino');
+      const v = { name, emoji: $('#tE', body).value.trim() || '🧳', start: $('#tS', body).value, end: $('#tF', body).value || $('#tS', body).value, bag: $('#tB', body).value.trim() };
+      const all = structuredClone(trips);
+      if (t) Object.assign(all[ti], v);
+      else {
+        const base = $('#tCopy', body)?.checked ? structuredClone(trips.at(-1)) : null;
+        const nt = { id: `trip-${Date.now()}`, ...v, sections: base ? base.sections.map(s => ({ ...s, items: s.items.map(x => [x[0], false]) })) : [{ e: '👕', t: 'Ropa', d: '', items: [] }, { e: '🧴', t: 'Aseo', d: '', items: [] }, { e: '👜', t: 'En el bolso', d: '', items: [] }] };
+        all.push(nt); tripId = nt.id; tripTab = 'maleta';
+      }
+      await saveSettings({ trips: all }); closeSheet(); rerender();
+    };
+    $('#tDel', body)?.addEventListener('click', async () => { if (await confirmBox(`Borrar el viaje "${t.name}"`)) { const all = structuredClone(trips); all.splice(ti, 1); tripId = null; await saveSettings({ trips: all }); rerender(); } });
+  });
+}
+
 const USE_ML = { 'Limpiador': 1.5, 'Sérum': 0.5, 'Hidratante': 1, 'Protector solar': 1.5, 'Contorno de ojos': 0.2, 'Crema de noche': 1, 'Oclusivo': 0.5, 'Corporal': 5, 'Pelo': 3, 'Tónico': 2 };
 let tripDays = 3;
-function viaje(root) {
+function calcular(root) {
   const all = products().filter(p => !p.data.finished);
   const samples = all.filter(p => p.data.sample);
   const list = all.filter(p => !p.data.sample);
@@ -1127,10 +1238,10 @@ function viaje(root) {
     const bottle = ml <= 10 ? '10 ml' : ml <= 30 ? '30 ml' : ml <= 50 ? '50 ml' : '100 ml';
     return `<span class="small muted">~${ml} ml → bote ${bottle}</span>`;
   };
-  root.innerHTML = `
-    <section class="card"><h3>Modo neceser</h3>
+  root.insertAdjacentHTML('beforeend', `
+    <section class="card"><h3>Calcular cantidades</h3>
       <div class="row gap center"><span>Me voy</span><input type="number" class="input num" id="tripDays" value="${tripDays}" min="1"><span>días</span></div>
-      <p class="small muted">Lista con todo lo que usas, y cuánto rellenar en botes de viaje (con un 20% de margen).</p></section>
+      <p class="small muted">Todo lo que usas y cuánto rellenar en botes de viaje (con un 20% de margen).</p></section>
     ${samples.length ? `<div class="section-head"><h2>Muestras: ya en tamaño viaje</h2></div>
     <div class="card list">${samples.map(p => `<label class="check-row"><input type="checkbox"><span class="grow">${esc(p.data.name)} <span class="small muted">· ${esc(p.data.brand || '')}</span><br><span class="small muted">${esc((p.data.note || '').split('. ')[0])}.</span></span></label>`).join('')}</div>
     <p class="small muted">Si las llevas, deja en casa el bote grande de lo mismo.</p>
@@ -1140,7 +1251,7 @@ function viaje(root) {
       ${perfs.map(p => `<label class="check-row"><input type="checkbox"><span class="grow">Perfume · ${esc(p.data.name)}${(p.data.role || '').includes('dupe') ? ' <span class="small muted">(el ideal para viajar)</span>' : ''}</span></label>`).join('')}
       ${extras.map(x => `<label class="check-row"><input type="checkbox"><span class="grow">${esc(x)}</span></label>`).join('')}
     </div>
-    <button class="btn ghost block mt" id="copyTrip">${icon('copy')} Copiar lista</button>`;
+    <button class="btn ghost block mt" id="copyTrip">${icon('copy')} Copiar lista</button>`);
   $('#tripDays', root).onchange = e => { tripDays = Math.max(1, Number(e.target.value) || 1); rerender(); };
   $('#copyTrip', root).onclick = async () => {
     const txt = $$('.check-row', root).map(r => '☐ ' + r.innerText.replace(/\n/g, ' ')).join('\n');
