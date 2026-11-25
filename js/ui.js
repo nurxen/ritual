@@ -136,6 +136,44 @@ export const avatarHtml = (p, cls = '') => {
 };
 
 // Reduce una foto o captura a un JPEG pequeño (para guardarla dentro del registro)
+// Portada y título de un vídeo a partir de su enlace.
+// TikTok tiene un servicio oficial (oEmbed); para Instagram y el resto se usa Microlink (gratis, unas 50 consultas al día).
+const getJson = async (u, ms) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); try { const r = await fetch(u, { signal: c.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } };
+export async function linkPreview(url) {
+  const out = {};
+  if (!/^https?:\/\//.test(url || '')) return out;
+  if (/tiktok\./.test(url)) try { const j = await getJson(`https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`, 8000); out.image = j.thumbnail_url; out.title = j.title; out.author = j.author_name; } catch { /* sigue con Microlink */ }
+  if (!out.image) try {
+    const j = await getJson(`https://api.microlink.io/?url=${encodeURIComponent(url)}`, 15000);
+    if (j.status === 'success') { out.image = j.data.image?.url || j.data.logo?.url; out.title ||= j.data.title; out.desc = j.data.description; out.author ||= j.data.author; }
+  } catch { /* sin portada */ }
+  if (out.image) {
+    // se guarda una copia pequeña dentro de la app; si la web no lo permite, se guarda el enlace a la imagen
+    try { const r = await fetch(out.image); if (!r.ok) throw 0; out.photo = await imageToDataUrl(await r.blob(), 640); } catch { out.photo = out.image; }
+  }
+  // limpia títulos tipo "Fulana en Instagram: "texto""
+  const clean = t => (t || '').replace(/^.*? (?:on|en) (?:Instagram|TikTok)\s*[:|-]\s*/i, '').replace(/^["“]|["”]$/g, '').replace(/\s*\|\s*TikTok$/i, '').trim();
+  out.title = clean(out.title); out.desc = clean(out.desc);
+  return out;
+}
+// Botón "Portada del vídeo" para un formulario con enlace + foto
+export function bindCover({ body, urlIn, btn, status, setPhoto, hasPhoto, onMeta }) {
+  let last = '';
+  const run = async (force = false) => {
+    const u = urlIn.value.trim();
+    if (!/^https?:\/\//.test(u) || (!force && (u === last || hasPhoto()))) return;
+    last = u; btn.disabled = true; status.textContent = 'Buscando la portada del vídeo…';
+    const p = await linkPreview(u);
+    btn.disabled = false;
+    if (!body.isConnected) return;
+    if (p.photo) { setPhoto(p.photo); status.textContent = 'Portada sacada del vídeo ✓'; } else status.textContent = 'No he podido sacar la portada: elige una imagen o haz captura.';
+    onMeta?.(p);
+  };
+  btn.onclick = () => run(true);
+  urlIn.addEventListener('change', () => run());
+  return run;
+}
+
 export function imageToDataUrl(file, max = 520, q = 0.72) {
   return new Promise((resolve, reject) => {
     const img = new Image(); const url = URL.createObjectURL(file);

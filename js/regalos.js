@@ -1,6 +1,6 @@
 // REGALOS: ideas guardadas (de Instagram, TikTok, tiendas o de oídas), con foto, precio, etiquetas y para quién
 import { S, itemsOf, addItem, saveItem, deleteItem } from './store.js';
-import { esc, $, $$, icon, toast, sheet, closeSheet, confirmBox, today, relDay, imageToDataUrl, linkSource } from './ui.js';
+import { esc, $, $$, icon, toast, sheet, closeSheet, confirmBox, today, relDay, imageToDataUrl, linkSource, bindCover, linkPreview } from './ui.js';
 import { topbar, rerender } from './app.js';
 
 export const GTAGS = [['friki', '🎮', 'Friki'], ['lectura', '📚', 'Lectura'], ['familia', '👨‍👩‍👧', 'Familia'], ['amigos', '👯', 'Amigos'], ['pareja', '💞', 'Pareja'],
@@ -50,8 +50,9 @@ export function renderRegalos(view) {
     </section>
     ${links.length ? `<section class="card"><div class="card-head"><h3>📥 Vídeos por revisar</h3><span class="small muted" style="margin-bottom:8px">${links.length}</span></div>
       <p class="small muted">Ábrelo, mira qué regalo sale y pulsa "Guardar" para pasarlo a tus ideas.</p>
-      ${showLinks || links.length <= 3 ? `<div class="list">${links.map((l, i) => { const src = linkSource(l.data.url); return `<div class="combo-row glink"><span class="fold-e">${src?.e || '🔗'}</span><a class="grow" href="${esc(l.data.url)}" target="_blank" rel="noopener"><b>Vídeo ${i + 1}</b><br><span class="small muted">${esc(src?.l || 'Enlace')} · abrir</span></a><button class="btn small primary" data-glsave="${l.id}">Guardar</button><button class="ed-btn" data-gldel="${l.id}" aria-label="Quitar" style="margin:0">${icon('trash')}</button></div>`; }).join('')}</div>`
+      ${showLinks || links.length <= 3 ? `<div class="list">${links.map((l, i) => { const src = linkSource(l.data.url); return `<div class="combo-row glink">${l.data.photo ? `<span class="glink-img" style="background-image:url(${l.data.photo})"></span>` : `<span class="fold-e">${src?.e || '🔗'}</span>`}<a class="grow" href="${esc(l.data.url)}" target="_blank" rel="noopener"><b>${esc(l.data.title ? l.data.title.slice(0, 60) : `Vídeo ${i + 1}`)}</b><br><span class="small muted">${esc(src?.l || 'Enlace')} · abrir</span></a><button class="btn small primary" data-glsave="${l.id}">Guardar</button><button class="ed-btn" data-gldel="${l.id}" aria-label="Quitar" style="margin:0">${icon('trash')}</button></div>`; }).join('')}</div>`
         : `<button class="btn ghost block" id="gLinks">Ver los ${links.length} vídeos</button>`}
+      ${links.some(l => !l.data.tried) ? `<button class="btn small ghost block mt-s" id="gCovers">🖼️ Cargar las portadas</button>` : ''}
     </section>` : ''}
     <input class="input" id="gQ" type="search" placeholder="Buscar: taza, libro, Lego…" value="${esc(gQ)}" style="margin-bottom:10px">
     ${people.length ? `<div class="fscroll">${chip(!gPerson, 'data-gp=""', 'Cualquiera')}${people.map(p => chip(gPerson === p, `data-gp="${esc(p)}"`, `👤 ${esc(p)}`)).join('')}</div>` : ''}
@@ -75,6 +76,16 @@ export function renderRegalos(view) {
   });
   $('#gAdd', view).onclick = () => giftEdit(null);
   $('#gLinks', view)?.addEventListener('click', () => { showLinks = true; rerender(); });
+  $('#gCovers', view)?.addEventListener('click', async e => {
+    const b = e.currentTarget; const todo = links.filter(l => !l.data.tried); let ok = 0;
+    for (const [n, l] of todo.entries()) {
+      b.disabled = true; b.textContent = `Cargando ${n + 1} de ${todo.length}…`;
+      const p = await linkPreview(l.data.url);
+      if (p.photo) ok++;
+      await saveItem(l, { tried: true, photo: p.photo || null, title: p.title || '', desc: p.desc || '' });
+    }
+    showLinks = true; toast(ok ? `${ok} portadas cargadas` : 'No se ha podido cargar ninguna portada'); rerender();
+  });
   $$('[data-glsave]', view).forEach(b => b.onclick = () => { const l = S.items.find(i => i.id === b.dataset.glsave); giftEdit(null, l); });
   $$('[data-gldel]', view).forEach(b => b.onclick = async () => { const l = S.items.find(i => i.id === b.dataset.gldel); if (await confirmBox('Quitar este vídeo de la lista')) { await deleteItem(l); rerender(); } });
   $$('[data-gift]', view).forEach(b => b.onclick = () => giftView(S.items.find(i => i.id === b.dataset.gift)));
@@ -109,7 +120,7 @@ function giftView(g) {
 }
 
 function giftEdit(g, fromLink = null) {
-  const d = g?.data || { tags: [], url: fromLink?.data.url || '' };
+  const d = g?.data || { tags: [], url: fromLink?.data.url || '', photo: fromLink?.data.photo || null, name: '', notes: fromLink?.data.desc || fromLink?.data.title || '' };
   let photo = d.photo || null;
   const people = [...new Set(itemsOf('gift').map(x => (x.data.person || '').trim()).filter(Boolean))];
   const custom = [...new Set(itemsOf('gift').flatMap(x => x.data.tags || []).filter(k => !GTAGS.some(t => t[0] === k)))];
@@ -120,8 +131,10 @@ function giftEdit(g, fromLink = null) {
     <div class="field"><span>Foto (opcional)</span>
       <div class="row gap"><div id="gPrev" class="hair-prev" style="${photo ? `background-image:url(${photo})` : ''}"></div>
       <label class="btn ghost grow" style="cursor:pointer">📷 Elegir imagen<input type="file" accept="image/*" id="gFile" hidden></label>
-      <button type="button" class="btn ghost" id="gNoPhoto" ${photo ? '' : 'hidden'}>${icon('trash')}</button></div></div>
-    <label class="field"><span>Qué es</span><input id="gName" value="${esc(d.name || '')}" placeholder="Lámpara de luna, libro de…"></label>
+      <button type="button" class="btn ghost" id="gNoPhoto" ${photo ? '' : 'hidden'}>${icon('trash')}</button></div>
+      <button type="button" class="btn small ghost mt-s" id="gCover">🖼️ Sacar portada del vídeo</button>
+      <span class="small muted" id="gCoverTxt">Al pegar un enlace, intento coger su portada sola.</span></div>
+    <label class="field"><span>Qué es</span><input id="gName" value="${esc(d.name || '')}" placeholder="${esc(fromLink?.data.title?.slice(0, 70) || 'Lámpara de luna, libro de…')}"></label>
     <div class="row gap"><label class="field grow"><span>Precio aprox. (€)</span><input id="gPriceIn" type="number" inputmode="decimal" min="0" step="0.5" value="${d.price ?? ''}"></label>
       <label class="field grow"><span>Para quién</span><input id="gPer" list="gPeople" value="${esc(d.person || '')}" placeholder="Opcional"><datalist id="gPeople">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label></div>
     <div class="field"><span>Etiquetas</span><div class="chips">${tagChips}</div>
@@ -129,8 +142,14 @@ function giftEdit(g, fromLink = null) {
     <label class="field"><span>Notas</span><textarea class="input" id="gNotes" rows="2" placeholder="Talla, color, dónde comprarlo, qué le gusta…">${esc(d.notes || '')}</textarea></label>
     <div class="row gap">${g ? `<button class="btn danger ghost" id="gDel">${icon('trash')}</button>` : ''}<button class="btn primary grow" id="gOk">Guardar</button></div></div>`, body => {
     const urlIn = $('#gUrl', body);
+    const setPhoto = p => { photo = p; $('#gPrev', body).style.backgroundImage = `url(${p})`; $('#gNoPhoto', body).hidden = false; };
+    const cover = bindCover({ body, urlIn, btn: $('#gCover', body), status: $('#gCoverTxt', body), setPhoto, hasPhoto: () => !!photo,
+      onMeta: m => { const n = $('#gName', body); const no = $('#gNotes', body);
+        if (m.title && !n.value) n.placeholder = m.title.slice(0, 70);
+        if ((m.desc || m.title) && !no.value) no.value = (m.desc || m.title).slice(0, 400); } });
+    if (fromLink && !photo) cover();
     $('#gPaste', body).onclick = async () => {
-      try { const t = (await navigator.clipboard.readText()).trim(); const m = t.match(/https?:\/\/\S+/); if (m) urlIn.value = m[0]; else toast('No hay ningún enlace copiado'); }
+      try { const t = (await navigator.clipboard.readText()).trim(); const m = t.match(/https?:\/\/\S+/); if (m) { urlIn.value = m[0]; cover(); } else toast('No hay ningún enlace copiado'); }
       catch { urlIn.focus(); toast('Mantén pulsado el campo y pulsa Pegar'); }
     };
     $('#gFile', body).onchange = async e => {
@@ -144,7 +163,7 @@ function giftEdit(g, fromLink = null) {
       const tags = $$('input[name=gtag]', body).filter(i => i.checked).map(i => i.value);
       const nt = $('#gNewTag', body).value.trim(); if (nt && !tags.includes(nt)) tags.push(nt);
       const pr = $('#gPriceIn', body).value;
-      const data = { name: name || (src ? `Idea de ${src.l}` : 'Regalo'), url: url || null, photo, price: pr === '' ? null : Number(pr), person: $('#gPer', body).value.trim(), tags, notes: $('#gNotes', body).value.trim() };
+      const ph = $('#gName', body).placeholder; const data = { name: name || (ph && !ph.startsWith('Lámpara') ? ph : src ? `Idea de ${src.l}` : 'Regalo'), url: url || null, photo, price: pr === '' ? null : Number(pr), person: $('#gPer', body).value.trim(), tags, notes: $('#gNotes', body).value.trim() };
       if (!g) data.status = 'idea';
       g ? await saveItem(g, data) : await addItem('gift', data);
       if (fromLink) await deleteItem(fromLink);

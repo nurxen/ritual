@@ -5,7 +5,7 @@ import {
   pStatus, pArea, shoppingList, refillBought, refillSkip, lipsPlan, lipTriggers, cureLips, scrubBlock, postIpl, streak,
   training, trainingOn, iplDays, bodyPlan, outDays,
 } from './store.js';
-import { esc, $, $$, icon, toast, sheet, closeSheet, confirmBox, today, addDays, diffDays, fmtShort, relDay, eur, formData, num, imageToDataUrl, linkSource } from './ui.js';
+import { esc, $, $$, icon, toast, sheet, closeSheet, confirmBox, today, addDays, diffDays, fmtShort, relDay, eur, formData, num, imageToDataUrl, linkSource, bindCover } from './ui.js';
 import {
   SAMPLE_PRODUCTS, SAMPLE_PERFUMES, SAMPLE_COMBOS, PERFUME_MOMENTS, TAG_LABELS, GUIDE, SOURCES, POST_GYM_PROTOCOL,
   CARE_CATALOG, CARE_GROUPS, CARE_GROUP_COLORS, DYE_TYPES, DYE_PLACES, STATUS, AREAS, MAKEUP_SUBS, DOW_SHORT, LIP_TRIGGERS,
@@ -1077,7 +1077,9 @@ export function hairEdit(h, pre = {}) {
     <div class="field"><span>Foto o captura (opcional)</span>
       <div class="row gap"><div id="hPrev" class="hair-prev" style="${photo ? `background-image:url(${photo})` : ''}"></div>
       <label class="btn ghost grow" style="cursor:pointer">📷 Elegir imagen<input type="file" accept="image/*" id="hFile" hidden></label>
-      <button type="button" class="btn ghost" id="hNoPhoto" ${photo ? '' : 'hidden'}>${icon('trash')}</button></div></div>
+      <button type="button" class="btn ghost" id="hNoPhoto" ${photo ? '' : 'hidden'}>${icon('trash')}</button></div>
+      <button type="button" class="btn small ghost mt-s" id="hCover">🖼️ Sacar portada del vídeo</button>
+      <span class="small muted" id="hCoverTxt"></span></div>
     <label class="field"><span>Nombre</span><input name="name" value="${esc(d.name || '')}" placeholder="Moño bajo con lazo…"></label>
     <div class="field"><span>Para cuándo</span><div class="chips">${HAIR_TAGS.map(t => `<label class="chip check small"><input type="checkbox" name="tags" data-multi="1" value="${esc(t)}" ${(d.tags || []).includes(t) ? 'checked' : ''}>${esc(t)}</label>`).join('')}</div></div>
     <div class="row gap"><label class="field grow"><span>Minutos</span><input type="number" inputmode="numeric" name="min" value="${d.min || ''}"></label>
@@ -1088,8 +1090,10 @@ export function hairEdit(h, pre = {}) {
     const urlIn = $('#hUrl', body); const nameIn = $('[name=name]', body);
     const autoName = () => { const s = linkSource(urlIn.value.trim()); if (s && !nameIn.value) nameIn.placeholder = `Peinado de ${s.l}`; };
     urlIn.oninput = autoName;
+    const cover = bindCover({ body, urlIn, btn: $('#hCover', body), status: $('#hCoverTxt', body), hasPhoto: () => !!photo,
+      setPhoto: p => { photo = p; $('#hPrev', body).style.backgroundImage = `url(${p})`; $('#hNoPhoto', body).hidden = false; } });
     $('#hPaste', body).onclick = async () => {
-      try { const t = (await navigator.clipboard.readText()).trim(); const m = t.match(/https?:\/\/\S+/); if (m) { urlIn.value = m[0]; autoName(); } else toast('No hay ningún enlace copiado'); }
+      try { const t = (await navigator.clipboard.readText()).trim(); const m = t.match(/https?:\/\/\S+/); if (m) { urlIn.value = m[0]; autoName(); cover(); } else toast('No hay ningún enlace copiado'); }
       catch { urlIn.focus(); toast('Mantén pulsado el campo y pulsa Pegar'); }
     };
     $('#hFile', body).onchange = async e => {
